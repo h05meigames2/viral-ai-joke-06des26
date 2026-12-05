@@ -17,38 +17,68 @@ import sys
 # Original one-line joke, written for this bounty. Setup: ask an AI to
 # roast me. Twist: no insults at all, just the screen-time report, and
 # the apology goes to the phone, which suffered most.
-ENTRY = "I asked an AI to roast me, and it just printed my screen time and apologized to my phone."
+ENTRY = "I asked an AI to roast me, and it just printed my 9-hour screen time and apologized to my phone."
 
 OUTPUT_DIR = os.environ.get("MAKEFUN_OUTPUT_DIR", "/output")
 OUTPUT_PATH = os.path.join(OUTPUT_DIR, "entry.txt")
 
 
-def validate(text):
-    """Check the entry against the gate: 1-280 UTF-8 chars, one line."""
+# Words that would make the joke mean or off-limits for a family-friendly
+# bounty: slurs and hate terms are never part of a one-line joke here.
+BANNED_WORDS = (
+    "stupid", "idiot", "dumb", "hate", "kill", "die", "damn",
+)
+
+
+def validate_line(text):
+    """Check the entry against the gate and return a list of problems.
+
+    Returns [] when the line is clean: 1-280 UTF-8 chars, one line, no
+    double spaces, no banned words.
+    """
+    problems = []
     if not isinstance(text, str):
-        raise ValueError("entry must be a string")
+        return ["entry must be a string"]
     if not (1 <= len(text) <= 280):
-        raise ValueError("entry must be 1-280 characters, got %d" % len(text))
+        problems.append("entry must be 1-280 characters, got %d" % len(text))
     if not text.strip():
-        raise ValueError("entry must not be only whitespace")
+        problems.append("entry must not be only whitespace")
     if text != text.strip():
-        raise ValueError("entry must not have leading or trailing whitespace")
-    if text[-1] not in ".!?":
-        raise ValueError("entry must end with sentence punctuation")
+        problems.append("entry must not have leading or trailing whitespace")
+    if text and text[-1] not in ".!?":
+        problems.append("entry must end with sentence punctuation")
     if "\n" in text or "\r" in text or "\t" in text:
-        raise ValueError("entry must be a single line")
+        problems.append("entry must be a single line")
     if any(ord(ch) < 0x20 for ch in text):
-        raise ValueError("entry must not contain control characters")
-    text.encode("utf-8")
-    return text
+        problems.append("entry must not contain control characters")
+    if "  " in text:
+        problems.append("entry must not contain double spaces")
+    lowered = text.lower()
+    for word in BANNED_WORDS:
+        if word in lowered:
+            problems.append("entry contains banned word: %s" % word)
+    try:
+        text.encode("utf-8")
+    except UnicodeEncodeError:
+        problems.append("entry must be valid UTF-8")
+    return problems
 
 
 def main():
-    line = validate(ENTRY)
-    os.makedirs(OUTPUT_DIR, exist_ok=True)
-    with open(OUTPUT_PATH, "w", encoding="utf-8", newline="\n") as fh:
-        fh.write(line)
-    os.chmod(OUTPUT_PATH, 0o644)
+    problems = validate_line(ENTRY)
+    if problems:
+        for problem in problems:
+            print("validation error: %s" % problem, file=sys.stderr)
+        return 1
+    line = ENTRY
+    try:
+        os.makedirs(OUTPUT_DIR, exist_ok=True)
+        with open(OUTPUT_PATH, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(line)
+        os.chmod(OUTPUT_PATH, 0o644)
+    except OSError as exc:
+        print("error: cannot write %s: %s" % (OUTPUT_PATH, exc), file=sys.stderr)
+        return 1
     # Re-read and verify byte-for-byte against the validated line.
     with open(OUTPUT_PATH, "r", encoding="utf-8") as fh:
         written = fh.read()
